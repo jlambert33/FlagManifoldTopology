@@ -9,14 +9,6 @@ This repository provides Python implementations for computing topological proper
 - **Multiprocessing Support**: Utilizes multiprocessing for faster computations.
 - **Data Saving**: Saves computed data for future use.
 
-## Installation
-
-Clone the repository:
-
-```bash
-git clone https://github.com/your-username/FlagManifoldTopology.git
-```
-
 ## Saved Data
 
 Processed data for each Flag Manifold is available in the `data` folder. This data can be used to speed up computations when `from_file=True` is set.
