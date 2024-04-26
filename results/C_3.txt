@@ -1,0 +1,14 @@
+Flag manifold of C3. 
+Dynkin Diagram
+O---O=<=O
+1   2   3   
+C3
+Theta     Poincaré                       Check formula
+------    ---------------------------    -------------
+[]        (t^5 + 1)*(t^3 + 1)*(t + 1)    True
+[1]       (t^5 + 1)*(t + 1)              True
+[2]       (t^5 + 1)*(t + 1)              True
+[3]       (t^5 + 1)*(t^3 + 1)            True
+[1, 2]    (t^5 + 1)*(t + 1)              True
+[1, 3]    t^5 + 1                        True
+[2, 3]    t^5 + 1                        True

@@ -1,0 +1,14 @@
+Flag manifold of A3. 
+Dynkin Diagram
+O---O---O
+1   2   3   
+A3
+Theta     Poincaré       Check formula
+------    -----------    -------------
+[]        (t^3 + 1)^2    True
+[1]       t^3 + 1        True
+[2]       t^3 + 1        True
+[3]       t^3 + 1        True
+[1, 2]    t^3 + 1        True
+[1, 3]    t^4 + 1        True
+[2, 3]    t^3 + 1        True
