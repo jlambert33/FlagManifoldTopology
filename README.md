@@ -1,6 +1,6 @@
 # Flag Manifold Topology
 
-This repository provides Python implementations for computing topological properties of flag manifolds. It focuses on computing Poincaré polynomials and boundary matrices.
+This repository provides SageMath implementations for computing topological properties of flag manifolds. It focuses on computing Poincaré polynomials and boundary matrices.
 
 ## Features
 
