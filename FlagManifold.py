@@ -30,7 +30,7 @@ class FlagManifoldTopology:
 
     os.environ["SAGE_NUM_THREADS"] = '8'
 
-    def __init__(self, T='A4', theta=[], from_file=True, MP=True, verbose=False):
+    def __init__(self, T='A4', theta=[], from_file=True, MP=True, initial_boundary=1, verbose=False):
         """
         Initializes a FlagManifold object.
 
@@ -39,6 +39,7 @@ class FlagManifoldTopology:
         - theta (list): List of parameters for the partial flag manifold (default: [])
         - from_file (bool): Whether to load data from file (default: True)
         - MP (bool): Use multiprocessing techinique (default: True)
+        - initial_boundary (int): compute boundaries from initial_boundary to maximal length (default: 1)
         - verbose (bool): Whether to display verbose output (default: True)
         """
         self.C = CartanType(T)
@@ -52,6 +53,8 @@ class FlagManifoldTopology:
         self.max_len = self.max_elem.length()
         self.from_file = from_file
         self.MP = MP
+        
+        self.initial_boundary = initial_boundary
 
         self.create_folders()
 
@@ -173,59 +176,6 @@ class FlagManifoldTopology:
                 False otherwise
         """
         return b & a == a
-
-    def coeff_nonzero(self, v, i, NF_v):
-        """
-        Computes the boundary coefficient, in the case it is nonzero.
-        
-        Parameters:
-        - v (list): List representing a reduced word
-        - i (int): Index where v[i:] is in the Normal Form
-        - NF_v (list): Normal form of v
-
-        Returns:
-        - int: Coefficient, either 2 or -2
-        """
-        coeff = i
-
-        ## If v is not in normal form, then count the moves required
-        if v[:i] != NF_v[:i]:
-            
-            for z in range(i):
-                if v[z] != NF_v[z]:
-                    break
-
-            ## Given w = s_0...s_i.x, u = s_0...s_{i-1}.x such that x in normal form
-            ## Counts the moves from v to its normal form
-            x = self.W.from_reduced_word(v[i:])
-
-            for j in range(i-1,z-1,-1): ## Walks from s_{i-1} to s_z
-
-                ##Compute the normal form of x
-                x = self.W.simple_reflection(v[j])*x
-                NF_x = x.reduced_word()
-
-                ## If the first value of x coincides to the normal form, then x is equals to its normal form
-                if v[j] == NF_x[0]:
-                    ## Go to the next s_j
-                    continue
-
-                ## Finds the position that s_j was moved to.
-                for k in range(0,self.l-j-2):
-                    if v[j+k+1] != NF_x[k]:
-                        coeff += k
-                        break
-                else:
-                    coeff += k+1
-
-                ## Update v to its normal form
-                v[j:] = NF_x
-
-        #Get the sign: +2 if moves+1 is even and -2 otherwise
-        if coeff & 1:
-             return 2
-
-        return -2
     
     
     def lower_cover_coefficients(self, w):
@@ -243,44 +193,66 @@ class FlagManifoldTopology:
         ## List of indexes
         I = list(range(self.l))    
         
-        temp = {}
+        cache_I = {}
         
         ## Lower covers of w
         for (v,alpha) in w.bruhat_lower_covers_coroots():
-
             ## If height is odd then coefficient is zero.
             if alpha.height() & 1:
                 yield (v, 0)
                 continue
-
+                
             ## Else, the coefficient is +2 or -2
-
+            
             ## Compute the bundary l
-            ## Find i such that v correponds to w with the i-th position deleted (Deletion lema)
-
-            u = NF_w[:]
-
+            ## Find i such that v correponds to w with the i-th position deleted (Deletion Lemma)
             for (a,i) in enumerate(I):
-                
-                y = u.pop(i)
-
                 try:
-                    x = temp[i]
-                except:
-                    x = self.W.from_reduced_word(u)
-                    temp[i] = x
+                    x = cache_I[i]
+                except KeyError:
+                    x = self.W.from_reduced_word(NF_w[:i]+NF_w[i+1:])
+                    cache_I[i] = x
                 
-                if x != v:
-                    ## This isn't the correct position and give the value back
-                    u.insert(i, y)
-                    
-                else:
+                if x == v: # Position found
                     I.pop(a)
-
                     break
+            
+            coeff = i
 
-            yield (v, self.coeff_nonzero(u, i, v.reduced_word()))
+            NF_v = v.reduced_word()
 
+            ## If it is not in normal form, then count the moves required
+            if NF_w[:i] != NF_v[:i]:
+            
+                ## Given w = s_0...s_i.x, u = s_0...s_{i-1}.x such that x in normal form
+                ## Counts the moves from v to its normal form
+                x = self.W.from_reduced_word(NF_w[i+1:])
+
+                u = NF_w[i+1:]
+                
+                z = next(j for j in range(i) if NF_w[j] != NF_v[j]) # First position that they differ
+                
+                for j in range(i-1,z-1,-1): ## Walks from s_{i-1} to s_z
+
+                    ##Compute the normal form of x
+                    x = self.W.simple_reflection(NF_w[j])*x
+                    NF_x = x.reduced_word()
+
+                    ## Finds the position that s_j was moved to.
+                    try:
+                        coeff += next(k for k in range(self.l-j-2) if u[k] != NF_x[k])
+                    except StopIteration:
+                        coeff += self.l-j-2
+
+                    ## Update u to its normal form
+                    u = NF_x
+
+            #Get the sign: +2 if moves+1 is even and -2 otherwise
+            if coeff & 1:
+                yield (v, 2)
+            else:
+                yield (v, -2)
+            
     
     @parallel()
     def lower_cover_coefficientsMP(self, chunk):
@@ -349,15 +321,13 @@ class FlagManifoldTopology:
         
         load_error = False
         
-        for l in range(self.max_len,0, -1):
+        for l in range(self.max_len, self.initial_boundary-1, -1):
             ## Check the boundary file
             partial_time = self.time.time()
             
             if self.from_file and not load_error:
                 try:
                     self.d[l] = loads(load(self.file_boundary(l)))
-                    if self.verbose:
-                        self.print_status(f"--> Time to load boundary {l:02d}: {self.time.time()-partial_time:.2f}s{' '*100}")
                     continue
                 except:
                     # File not computed previously
@@ -393,7 +363,7 @@ class FlagManifoldTopology:
                         for v, c in r:
                             try:
                                 self.d[l][self.elements_l[w], self.elements_l_minus_one[v]] = c
-                            except:
+                            except KeyError:
                                 q = len(self.elements_l_minus_one)
                                 self.elements_l_minus_one[v] = q
 
@@ -406,7 +376,7 @@ class FlagManifoldTopology:
                     for v, c in self.lower_cover_coefficients(w):
                         try:
                             self.d[l][p, self.elements_l_minus_one[v]] = c
-                        except:
+                        except KeyError:
                             q = len(self.elements_l_minus_one)
                             self.elements_l_minus_one[v] = q
                             
@@ -414,9 +384,10 @@ class FlagManifoldTopology:
                             self.d[l][p, q] = c
                             parabolic_list.append(self.parabolic_number_w(v))
 
-            save(dumps(self.elements_l_minus_one), self.file_elements(l-1))
-            save(dumps(parabolic_list), self.file_elements(f'{l-1}_par'))
-            save(dumps(self.d[l]),self.file_boundary(l))
+            if l >= 0:
+                save(dumps(self.elements_l_minus_one), self.file_elements(l-1))
+                save(dumps(parabolic_list), self.file_elements(f'{l-1}_par'))
+                save(dumps(self.d[l]),self.file_boundary(l))
 
             if self.verbose:
                 self.print_status(f"--> Time to compute boundary {l:02d}: {self.time.time()-partial_time:.2f}s{' '*100}")
@@ -446,8 +417,8 @@ class FlagManifoldTopology:
 
         elements_l = {}
         indexes_l = [0]
-
-        for l in range(1, max_len+1):
+        
+        for l in range(self.initial_boundary, max_len+1):
             ## Check if it is the maximal flag
             if parabolic_number == 0:
                 yield self.d[l]
@@ -477,8 +448,13 @@ class FlagManifoldTopology:
         Returns:
         - dict: Dictionary representing the Betti numbers, with degrees as keys and values as Betti numbers
         """   
-        return ChainComplex(self.get_theta_boundary(theta), check=False, degree=1).betti(deg = degree, base_ring=ring)
-    
+        
+        C = ChainComplex(self.get_theta_boundary(theta), check=False, degree=1)
+        
+        if self.initial_boundary == 1:
+            return C.betti(deg = degree, base_ring=ring)
+        
+        return {i: C.betti(deg = i-self.initial_boundary+1, base_ring=ring) for i in range(self.initial_boundary+1, (self.max_elem.coset_representative(theta)).length()+1)}
 
     def qfactorial(self, n, t):
         """
@@ -542,7 +518,10 @@ class FlagManifoldTopology:
         if p == 1:
             return '1'
 
-        i = int(p.degree(t))
+        try:
+            i = int(p.degree(t))
+        except:
+            return p
         
         ## Find divisors of the form 1+t^odd
         if i%2 == 0:
@@ -668,11 +647,8 @@ class FlagManifoldTopology:
         n = self.T[1]
 
         if not self.MP:
-            for i in range(n):
+            for i in reversed(range(n)):
                 for theta in Combinations(range(1,n+1),i):
-                    if self.verbose:
-                        self.print_status(f'--> Poincaré polynomial of {theta} computed.')
-                        
                     yield (theta, self.poincare(theta, nice))
 
         else:
