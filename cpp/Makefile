@@ -1,5 +1,6 @@
 CXX ?= g++
-CXXFLAGS ?= -O3 -march=native -fopenmp
+CXXFLAGS ?= -std=c++17 -O3 -fopenmp
+# add -march=native only if you compile and run on the same kind of CPU
 
 flag_poincare: flag_poincare.cpp
 	$(CXX) $(CXXFLAGS) -o $@ $<

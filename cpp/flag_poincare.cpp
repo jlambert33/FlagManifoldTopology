@@ -37,7 +37,7 @@
 //   --both    compute both and report (i) diamonds where the paper's signs fail to
 //             close and (ii) edges where they differ from --bfs up to re-orientation.
 //
-// Build:  make            (or: g++ -O3 -march=native -fopenmp -o flag_poincare flag_poincare.cpp)
+// Build:  make            (or: g++ -std=c++17 -O3 -fopenmp -o flag_poincare flag_poincare.cpp)
 // Usage:  ./flag_poincare TYPE RANK [prime] [theta-masks|all] [--bfs|--both]
 //         theta mask: bit i-1 <-> node i (Bourbaki/Sage labelling); "all" = every proper theta.
 
@@ -436,6 +436,15 @@ int main(int argc, char **argv) {
         vector<long> b(N + 1, 0);
         for (int k = 0; k <= N; k++) b[k] = cnt[k] - rk[k] - rk[k + 1];
         betti[ti] = b;
+        {   // print as soon as this theta is done (partial results survive if a job is killed)
+            string line = "[";
+            bool first = true;
+            for (int i = 0; i < n; i++) if (th >> i & 1) { line += (first ? "" : ", ") + to_string(i + 1); first = false; }
+            line += "]\t";
+            for (int k = 0; k <= N; k++) if (b[k]) line += to_string(k) + ":" + to_string(b[k]) + " ";
+            #pragma omp critical(output)
+            { printf("%s\n", line.c_str()); fflush(stdout); }
+        }
         if (getenv("STATS")) {
             #pragma omp critical
             fprintf(stderr, "theta %u: %.2fs, nnz in %ld, stored %ld (ratio %.2f), max col %ld, column additions %ld\n", th, now() - ts, nnzIn, nnzStore, (double)nnzStore / max(1L, nnzIn), maxCol, adds);
@@ -443,13 +452,5 @@ int main(int argc, char **argv) {
     }
     double t2 = now();
     fprintf(stderr, "ranks for %zu thetas: %.2fs   total %.2fs\n", thetas.size(), t2 - t1, t2 - t0);
-    for (size_t ti = 0; ti < thetas.size(); ti++) {
-        printf("[");
-        bool first = true;
-        for (int i = 0; i < n; i++) if (thetas[ti] >> i & 1) { printf(first ? "%d" : ", %d", i + 1); first = false; }
-        printf("]\t");
-        for (int k = 0; k <= N; k++) if (betti[ti][k]) printf("%d:%ld ", k, betti[ti][k]);
-        printf("\n");
-    }
     return 0;
 }

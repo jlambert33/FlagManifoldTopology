@@ -14,7 +14,7 @@ decomposition as in
 
 ## Build and run
 
-    make                                   # needs g++ with OpenMP
+    make                                   # needs g++ (C++17) with OpenMP; no -march=native by default
     ./flag_poincare E 7                    # all Θ, prime p = 2^31-1
     ./flag_poincare E 7 2147483629         # a second prime, as a cross-check
     ./flag_poincare E 8 2147483647 1,2,64  # selected Θ (bit i-1 <-> node i)
