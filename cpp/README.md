@@ -1,0 +1,86 @@
+# C++ implementation
+
+> **AI disclaimer.** Everything in this `cpp/` folder (`flag_poincare.cpp`, `compare.py`, `Makefile`
+> and this README) was written by **Claude Opus 5.5** (Anthropic) in December 2026, at the request
+> of Jordan Lambert. The mathematics it implements is that of the paper below. The SageMath
+> implementation in the repository root was written by Jordan Lambert.
+
+A standalone C++ program (no SageMath needed) that computes the Poincaré polynomials of the real flag
+manifolds G/P_Θ of split real forms, for every Θ, using the cellular homology of the Bruhat
+decomposition as in
+
+> J. Lambert, L. Rabelo, *Integral Homology and Poincaré Polynomials of classical and exceptional
+> Real Flag Manifolds*, [arXiv:2605.04944](https://arxiv.org/abs/2605.04944).
+
+## Build and run
+
+    make                                   # needs g++ with OpenMP
+    ./flag_poincare E 7                    # all Θ, prime p = 2^31-1
+    ./flag_poincare E 7 2147483629         # a second prime, as a cross-check
+    ./flag_poincare E 8 2147483647 1,2,64  # selected Θ (bit i-1 <-> node i)
+    ./flag_poincare E 6 2147483647 all --both   # also check the signs (see below)
+    make check                             # compare with ../results/*.txt (needs sympy)
+
+Output: one line per Θ; `[1, 3]  0:1 4:1` means P(t) = 1 + t^4.
+`OMP_NUM_THREADS` sets the number of threads; `VERBOSE=1` prints the time per level and
+`STATS=1` prints statistics of the elimination.
+
+Nothing is read from or written to disk: the Weyl group, the covers and the signs are recomputed
+in memory at each run, so the `data/` folder is not used.
+
+## What is computed
+
+- **Coefficients** (Theorem 6.1): c(w,w') = (−1)^I · deg(Φ_{w'}^{-1} ∘ Φ_{ŵ_I}) · (1 + (−1)^{ht(γ^∨)}),
+  with the InverseShortLex normal form and the degree given by Algorithm 1
+  (each insertion NF(su) = u₁⋯u_j r u_{j+1}⋯u_k contributes (−1)^j).
+- **Partial flags** (Theorem 6.2): restriction of the boundary to W^Θ.
+- **Betti numbers**: rank of each boundary matrix over F_p, by sparse column reduction with
+  "clearing". Since rank over F_p ≤ rank over Q, each b_k computed mod p is ≥ the rational b_k;
+  agreement for two primes is strong evidence, not a proof.
+- **Torsion**: all coefficients are even, so dim H_k(F; F₂) is the number c_k of k-cells; with the
+  2-torsion theorem of the paper, c_k = β_k + T_k + T_{k−1} gives the integral homology from the β_k.
+
+## Implementation
+
+- w ∈ W is stored as μ = w⁻¹ρ in fundamental-weight coordinates, packed in 64 bits.
+  Right descents are the negative coordinates; w s_β < w iff ⟨μ, β^∨⟩ < 0; and
+  μ(w s_β) = μ − ⟨μ, β^∨⟩ β.
+- Elements are generated level by level, each exactly once (w s_i is produced only if i is the
+  smallest right descent of w s_i). Keeping the parent and the last letter gives the
+  InverseShortLex normal form.
+- Lower covers are found by a hash lookup in the previous level.
+- The elimination produces almost no fill-in (reduced columns ≈ 1.03× the original ones up to E7).
+
+## Sign modes
+
+- default: Algorithm 1 of the paper.
+- `--bfs`: a shortcut that does not compute normal forms. It builds a balanced signing of the Bruhat
+  graph (in every interval of length 2 the two paths get opposite signs) by breadth-first search over
+  the diamonds; such signings are unique up to re-orientation of the cells. It is 25–35 % faster, but
+  its equivalence with Algorithm 1 is **not proved**.
+- `--both`: computes both and reports (i) diamonds of the Bruhat order in which the signs of
+  Algorithm 1, extended to all covers, fail to close, and (ii) covers where the two signings differ
+  up to re-orientation. From A2 to E7 (36 million covers for E7) both counts are 0.
+
+## Validation and timings
+
+All 1049 Poincaré polynomials in `../results/` (A2–A6, B2–B7, C3–C7, D4–D7, E6, E7, F4) are
+reproduced exactly. Times for all Θ of a type, on a 2-core machine with 7 GB of RAM:
+
+| type | cells | Algorithm 1 | `--bfs` | memory |
+|------|------:|------------:|--------:|-------:|
+| D7 | 322 560 | 1.2 s | 1.2 s | |
+| B7, C7 | 645 120 | 2.3 s | 2.4 s | |
+| E7 | 2 903 040 | 19.9 s | 14.5 s | ≈ 260 MB |
+
+## E8 (not computed yet)
+
+E8 has 696 729 600 cells, about 1.4·10¹⁰ covers and 6·10⁹ nonzero coefficients. Measured on levels
+30–32: 14–16 µs per cell per thread with Algorithm 1 (11 µs with `--bfs`). Expected: roughly 10–20
+core-hours and ≈ 40–60 GB of RAM, i.e. a single node with ≥ 128 GB and 32–64 cores.
+For Θ = ∅ the answer is known (rational cohomology of SO(16)):
+(1+t³)(1+t⁷)(1+t¹¹)(1+t¹⁵)²(1+t¹⁹)(1+t²³)(1+t²⁷), which is a good first test.
+
+## Not tested
+
+Type G2 (and the m = 6 braid relation) is not covered by the paper's tables and was not tested.
