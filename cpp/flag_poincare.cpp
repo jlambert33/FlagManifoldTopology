@@ -153,10 +153,15 @@ struct Level {
     vector<uint8_t> last;       // last letter of NF (0-based)
     vector<uint8_t> orient;     // reorientation bit (check mode)
     vector<uint16_t> desc;      // right-descent mask
-    vector<u64> off;
+    vector<u32> off;            // level-local offsets (< 2^32 per level)
     vector<u32> ent;
 };
 
+static long peakMB() {   // VmHWM from /proc (Linux); -1 if unavailable
+    FILE *f = fopen("/proc/self/status", "r"); if (!f) return -1; char line[256]; long v = -1;
+    while (fgets(line, sizeof line, f)) if (!strncmp(line, "VmHWM:", 6)) { v = atol(line + 6) / 1024; break; }
+    fclose(f); return v;
+}
 static double now() { return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count(); }
 
 
@@ -203,7 +208,7 @@ static int paperSign(const uint8_t *nfw, int k, int pos, const uint8_t *nfv, lon
 
 // keep only even (nonzero-coefficient) entries of a level, after its odd ones are no longer needed
 static void compactEven(Level &L) {
-    size_t m = L.key.size(); u64 w = 0, s = 0;
+    size_t m = L.desc.size(); u64 w = 0, s = 0;
     for (size_t p = 0; p < m; p++) {
         u64 a = L.off[p], b = L.off[p + 1];
         L.off[p] = w;
@@ -332,7 +337,7 @@ int main(int argc, char **argv) {
             #pragma omp atomic
             diamondBad += dbad;
         }
-        for (size_t p = 0; p < m; p++) L.off[p + 1] = L.off[p] + cntPer[p];
+        { u64 tot = 0; for (size_t p = 0; p < m; p++) { tot += cntPer[p]; if (tot >= (1ULL << 32)) { fprintf(stderr, "level %d: too many covers for 32-bit offsets\n", k); exit(7); } L.off[p + 1] = (u32)tot; } }
         L.ent.resize(L.off[m]);
         { u64 w = 0; for (auto &ce : chunkEnt) { copy(ce.begin(), ce.end(), L.ent.begin() + w); w += ce.size(); vector<u32>().swap(ce); } }
         if (mode == 2) {
@@ -347,8 +352,9 @@ int main(int argc, char **argv) {
         u64 ev = 0; for (u32 e : L.ent) if (!(e & 1)) ev++;
         evenEdges += ev; totalEdges += L.off[m];
         prevmap.build(L.key);
+        vector<u64>().swap(Lv[k - 1].key);   // keys of level k-1 no longer needed (descents and NF data are kept)
         // level k-1 is no longer needed for signs: keep only its even entries (or nothing)
-        if (nostore) { if (k >= 1) { vector<u32>().swap(Lv[k - 1].ent); vector<u64>().swap(Lv[k - 1].off); vector<u64>().swap(Lv[k - 1].key); vector<uint16_t>().swap(Lv[k - 1].desc); } }
+        if (nostore) { if (k >= 1) { vector<u32>().swap(Lv[k - 1].ent); vector<u32>().swap(Lv[k - 1].off); vector<u64>().swap(Lv[k - 1].key); vector<uint16_t>().swap(Lv[k - 1].desc); } }
         else compactEven(Lv[k - 1]);
         if (getenv("VERBOSE")) fprintf(stderr, "level %3d: %10zu cells, %11llu covers (%.1f/cell), %.2fs (%.2f us/cell/thread)\n", k, m, (unsigned long long)L.off[m], (double)L.off[m] / m, now() - tl,
 #ifdef _OPENMP
@@ -359,11 +365,15 @@ int main(int argc, char **argv) {
         );
     }
     if (maxlevel == N && !nostore) compactEven(Lv[N]);
+    // the rank phase needs only descents, offsets and even entries: free the rest
+    for (auto &L : Lv) { vector<u64>().swap(L.key); vector<u32>().swap(L.parent); vector<uint8_t>().swap(L.last); vector<uint8_t>().swap(L.orient); }
+    prevmap = HMap();
     double t1 = now();
     fprintf(stderr, "cells %llu, cover edges %llu, even edges %llu, build %.2fs  [signs: %s]\n",
             (unsigned long long)totalCells, (unsigned long long)totalEdges, (unsigned long long)evenEdges, t1 - t0, mode == 0 ? "bfs" : mode == 1 ? "paper Alg.1" : "both");
     if (mode >= 1) fprintf(stderr, "Algorithm 1: %ld insertion steps in total\n", totalMoveSteps);
     if (mode == 2) fprintf(stderr, "CHECK paper signs: diamonds violated %ld ; edges not matching bfs up to reorientation %ld of %llu\n", diamondBad, orientBad, (unsigned long long)paperSignChecked);
+    fprintf(stderr, "peak memory after build: %ld MB\n", peakMB());
     if (nostore || maxlevel < N) return 0;
 
     // ------------------------------------------------------------ Betti numbers per theta
@@ -372,14 +382,20 @@ int main(int argc, char **argv) {
     else { stringstream ss(which); string tok; while (getline(ss, tok, ',')) thetas.push_back(atoi(tok.c_str())); }
     vector<vector<long>> betti(thetas.size());
 
-    #pragma omp parallel for schedule(dynamic, 1)
+    int rankThreads = 1;
+#ifdef _OPENMP
+    rankThreads = omp_get_max_threads();
+#endif
+    if (getenv("RANK_THREADS")) rankThreads = max(1, atoi(getenv("RANK_THREADS")));   // fewer threads = less memory in this phase
+    fprintf(stderr, "rank phase: %d threads\n", rankThreads);
+    #pragma omp parallel for schedule(dynamic, 1) num_threads(rankThreads)
     for (size_t ti = 0; ti < thetas.size(); ti++) {
         u32 th = thetas[ti];
         double ts = now();
         vector<long> cnt(N + 1, 0);
         for (int k = 0; k <= N; k++) for (auto d : Lv[k].desc) if (!(d & th)) cnt[k]++;
         auto makeLoc = [&](int k, vector<u32> &loc) {
-            loc.assign(Lv[k].key.size(), ~0u); u32 c = 0;
+            loc.assign(Lv[k].desc.size(), ~0u); u32 c = 0;
             for (size_t p = 0; p < Lv[k].desc.size(); p++) if (!(Lv[k].desc[p] & th)) loc[p] = c++;
         };
         vector<u32> locHi, locLo; makeLoc(N, locHi);
@@ -390,11 +406,11 @@ int main(int argc, char **argv) {
             if (cnt[k] == 0) { cleared.assign(cnt[k - 1], 0); swap(locHi, locLo); continue; }
             if ((long)cleared.size() != cnt[k]) cleared.assign(cnt[k], 0);
             nextCleared.assign(cnt[k - 1], 0);
-            vector<i64> pivotOf(cnt[k - 1], -1);
+            vector<int32_t> pivotOf(cnt[k - 1], -1);
             vector<u64> sOff = {0}; vector<pair<u32, u32>> sEnt;   // stored pivot columns (flat)
             const Level &L = Lv[k];
             vector<pair<u32, u32>> col, tmp;
-            for (size_t p = 0; p < L.key.size(); p++) {
+            for (size_t p = 0; p < L.desc.size(); p++) {
                 u32 lp = locHi[p];
                 if (lp == ~0u || cleared[lp]) continue;
                 col.clear();
@@ -451,6 +467,6 @@ int main(int argc, char **argv) {
         }
     }
     double t2 = now();
-    fprintf(stderr, "ranks for %zu thetas: %.2fs   total %.2fs\n", thetas.size(), t2 - t1, t2 - t0);
+    fprintf(stderr, "ranks for %zu thetas: %.2fs   total %.2fs   peak memory %ld MB\n", thetas.size(), t2 - t1, t2 - t0, peakMB());
     return 0;
 }

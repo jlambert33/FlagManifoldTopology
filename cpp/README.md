@@ -22,7 +22,7 @@ decomposition as in
     make check                             # compare with ../results/*.txt (needs sympy)
 
 Output: one line per Θ; `[1, 3]  0:1 4:1` means P(t) = 1 + t^4.
-`OMP_NUM_THREADS` sets the number of threads; `VERBOSE=1` prints the time per level and
+`OMP_NUM_THREADS` sets the number of threads (`RANK_THREADS` lowers it in the rank phase only, to save memory); `VERBOSE=1` prints the time per level and
 `STATS=1` prints statistics of the elimination.
 
 Nothing is read from or written to disk: the Weyl group, the covers and the signs are recomputed
@@ -77,7 +77,7 @@ reproduced exactly. Times for all Θ of a type, on a 2-core machine with 7 GB of
 
 E8 has 696 729 600 cells, about 1.4·10¹⁰ covers and 6·10⁹ nonzero coefficients. Measured on levels
 30–32: 14–16 µs per cell per thread with Algorithm 1 (11 µs with `--bfs`). Expected: roughly 10–20
-core-hours and ≈ 40–60 GB of RAM, i.e. a single node with ≥ 128 GB and 32–64 cores.
+core-hours and ≈ 30 GB of RAM plus ≈ 1 GB per thread in the rank phase (≈ 41 GB with 16 threads).
 For Θ = ∅ the answer is known (rational cohomology of SO(16)):
 (1+t³)(1+t⁷)(1+t¹¹)(1+t¹⁵)²(1+t¹⁹)(1+t²³)(1+t²⁷), which is a good first test.
 
