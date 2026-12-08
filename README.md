@@ -7,7 +7,7 @@ complex. It accompanies
 > J. Lambert, L. Rabelo, *Integral Homology and Poincaré Polynomials of classical and exceptional
 > Real Flag Manifolds*, [arXiv:2605.04944](https://arxiv.org/abs/2605.04944).
 
-The code used in the paper is the SageMath version, preserved in the tag `v1.0-paper`.
+The code used in the paper is the SageMath version, preserved in the tags `v1.0.0` and `v1.0.1`.
 
 ## Two implementations
 
