@@ -26,6 +26,8 @@ Output: one line per Θ; `[1, 3]  0:1 4:1` means P(t) = 1 + t^4.
 `OMP_NUM_THREADS` sets the number of threads (`RANK_THREADS` lowers it in the rank phase only, to save memory); `VERBOSE=1` prints the time per level and
 `STATS=1` prints statistics of the elimination.
 
+Ranks up to 10 are supported (keys of 64 bits; B11/C11/D11 would not fit, and their cell counts are out of reach anyway).
+
 Nothing is read from or written to disk: the Weyl group, the covers and the signs are recomputed
 in memory at each run, so the `data/` folder is not used.
 

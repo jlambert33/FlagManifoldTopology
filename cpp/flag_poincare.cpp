@@ -126,13 +126,15 @@ static void setup(char T, int r) {
 }
 
 // ---------------------------------------------------------------- packing
+// bits per coordinate of mu = w^{-1} rho: |mu_i| <= height of the highest coroot (set in main)
+static int KB = 8, KOFF = 128; static u64 KMASK = 255;
 static inline u64 pack(const int *mu) {
     u64 k = 0;
-    for (int i = 0; i < n; i++) k |= (u64)(uint8_t)(mu[i] + 128) << (8 * i);
+    for (int i = 0; i < n; i++) k |= (u64)(mu[i] + KOFF) << (KB * i);
     return k;
 }
 static inline void unpack(u64 k, int *mu) {
-    for (int i = 0; i < n; i++) mu[i] = (int)((k >> (8 * i)) & 255) - 128;
+    for (int i = 0; i < n; i++) mu[i] = (int)((k >> (KB * i)) & KMASK) - KOFF;
 }
 
 // open-addressing hash map  key -> index
@@ -170,7 +172,7 @@ static double now() { return chrono::duration<double>(chrono::steady_clock::now(
 
 // ---------------------------------------------------------------- paper's sign (Algorithm 1)
 static unordered_map<u64, int> rootIndex;   // simple-root coords -> index
-static inline u64 packRoot(const int *c) { u64 k = 0; for (int i = 0; i < n; i++) k |= (u64)(uint8_t)(c[i] + 64) << (8 * i); return k; }
+static inline u64 packRoot(const int *c) { u64 k = 0; for (int i = 0; i < n; i++) k |= (u64)(c[i] + 32) << (6 * i); return k; }   // root coefficients are in [-6, 6]
 static vector<Level> *gLv;
 // NF of element (level k, index p) as 0-based letters
 static void getNF(int k, u32 p, uint8_t *w) {
@@ -234,6 +236,12 @@ int main(int argc, char **argv) {
     setup(T, r);
     int N = roots.size();
     for (int ri = 0; ri < N; ri++) rootIndex[packRoot(roots[ri].c.data())] = ri;
+    {   // smallest number of bits per coordinate for the keys
+        int maxht = 0; for (auto &R : roots) { int h = 0; for (int x : R.cor) h += x; maxht = max(maxht, h); }
+        KB = 1; while ((1 << (KB - 1)) <= maxht + 1) KB++;
+        KOFF = 1 << (KB - 1); KMASK = (1ULL << KB) - 1;
+        if (KB * n > 64 || 6 * n > 64) { fprintf(stderr, "rank %d too large for 64-bit keys (%d bits per coordinate)\n", n, KB); return 1; }
+    }
     if (maxlevel < 0) maxlevel = N;
     fprintf(stderr, "Type %c%d: %d positive roots\n", T, r, N);
     double t0 = now();
