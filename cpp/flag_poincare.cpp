@@ -34,6 +34,8 @@
 //             interval the two paths get opposite signs), built by BFS over diamonds.
 //             Equivalent to Algorithm 1 up to re-orientation of cells in all tested
 //             cases (A2..E7), but this equivalence is not proved.
+//   --z12     exact elimination over Z[1/2] plus ranks over F_2: exact Betti numbers and a certificate
+//             that H_i(F_Theta; Z) = Z^b_i + (Z/2)^T_i (see cpp/README.md). The prime argument is ignored.
 //   --both    compute both and report (i) diamonds where the paper's signs fail to
 //             close and (ii) edges where they differ from --bfs up to re-orientation.
 //
@@ -224,6 +226,8 @@ int main(int argc, char **argv) {
     u64 P = (argc > 3) ? strtoull(argv[3], 0, 10) : 2147483647ULL;
     string which = (argc > 4) ? argv[4] : "all";
     bool nostore = false; int maxlevel = -1; int mode = 1; // 0 = bfs, 1 = paper, 2 = both + checks
+    bool z12 = false;   // --z12: exact elimination over Z[1/2] (no prime); certifies absence of odd torsion
+    for (int i = 1; i < argc; i++) if (string(argv[i]) == "--z12") z12 = true;
     for (int i = 1; i < argc; i++) { if (string(argv[i]) == "--bfs") mode = 0; if (string(argv[i]) == "--both") mode = 2; }
     long diamondBad = 0, orientBad = 0, totalMoveSteps = 0; u64 paperSignChecked = 0;
     for (int i = 1; i < argc; i++) { if (string(argv[i]) == "--nostore") nostore = true; if (string(argv[i]) == "--maxlevel") maxlevel = atoi(argv[i + 1]); }
@@ -377,10 +381,16 @@ int main(int argc, char **argv) {
     if (nostore || maxlevel < N) return 0;
 
     // ------------------------------------------------------------ Betti numbers per theta
+    if (getenv("FP_DUMP")) {   // debugging aid: write the full-flag boundary (k, row, col, coefficient) to the given file
+        FILE *f = fopen(getenv("FP_DUMP"), "w");
+        for (int k = 1; k <= N; k++) { const Level &L = Lv[k]; for (size_t p = 0; p < L.desc.size(); p++) for (u64 e = L.off[p]; e < L.off[p + 1]; e++) { u32 en = L.ent[e]; fprintf(f, "%d %zu %u %d %u %u\n", k, p, en >> 3, (en & 2) ? -2 : 2, (u32)L.desc[p], (u32)Lv[k - 1].desc[en >> 3]); } }
+        for (int k = 0; k <= N; k++) { fprintf(f, "# %d %zu\n", k, Lv[k].desc.size()); for (size_t p = 0; p < Lv[k].desc.size(); p++) fprintf(f, "D %d %zu %u\n", k, p, (u32)Lv[k].desc[p]); }
+        fclose(f);
+    }
     vector<int> thetas;
     if (which == "all") { for (int t = 0; t < (1 << n); t++) if (t != (1 << n) - 1) thetas.push_back(t); }
     else { stringstream ss(which); string tok; while (getline(ss, tok, ',')) thetas.push_back(atoi(tok.c_str())); }
-    vector<vector<long>> betti(thetas.size());
+    vector<vector<long>> betti(thetas.size()); long gOdd = 0, gOverflow = 0, gNotZ = 0, gMod2Bad = 0, gThetaBad = 0; i64 gMaxAbs = 1;
 
     int rankThreads = 1;
 #ifdef _OPENMP
@@ -398,8 +408,14 @@ int main(int argc, char **argv) {
             loc.assign(Lv[k].desc.size(), ~0u); u32 c = 0;
             for (size_t p = 0; p < Lv[k].desc.size(); p++) if (!(Lv[k].desc[p] & th)) loc[p] = c++;
         };
+        vector<long> rk(N + 2, 0), rk2(N + 2, 0); long nnzIn = 0, nnzStore = 0, maxCol = 0, adds = 0; long oddPiv = 0, notOne = 0, scaled = 0; i64 maxOdd = 1, maxAbs = 1; bool overflow = false;
+        // --z12: pass 0 = exact elimination over Z[1/2] (rational ranks + odd-torsion certificate),
+        //        pass 1 = ranks of d/2 over F_2 (2-local certificate). Otherwise one pass mod P.
+        for (int pass = 0; pass < (z12 ? 2 : 1); pass++) {
+        const bool useZ = z12 && pass == 0;
+        const u64 Pm = (z12 && pass == 1) ? 2 : P;
+        vector<long> &R = (z12 && pass == 1) ? rk2 : rk;
         vector<u32> locHi, locLo; makeLoc(N, locHi);
-        vector<long> rk(N + 2, 0); long nnzIn = 0, nnzStore = 0, maxCol = 0, adds = 0;
         vector<char> cleared, nextCleared;
         for (int k = N; k >= 1; k--) {
             makeLoc(k - 1, locLo);
@@ -409,6 +425,69 @@ int main(int argc, char **argv) {
             vector<int32_t> pivotOf(cnt[k - 1], -1);
             vector<u64> sOff = {0}; vector<pair<u32, u32>> sEnt;   // stored pivot columns (flat)
             const Level &L = Lv[k];
+            if (useZ) {
+            // ---- exact elimination over Z[1/2]: integer entries; a pivot must be a unit, i.e. +-2^k.
+            //      col <- u*col - c*pivot (u = pivot's low entry, a unit), then divide out powers of 2.
+            //      If every reduced column ends with a unit low entry, the image is a direct summand
+            //      over Z[1/2] (unit maximal minor), so the homology has no odd torsion.
+            vector<u64> zOff = {0}; vector<pair<u32, int32_t>> zEnt;   // stored pivot columns (32-bit entries)
+            vector<pair<u32, i64>> col, tmp;
+            auto odd = [](i64 v) { v = v < 0 ? -v : v; while (v && !(v & 1)) v >>= 1; return v; };
+            for (size_t p = 0; p < L.desc.size(); p++) {
+                u32 lp = locHi[p];
+                if (lp == ~0u || cleared[lp]) continue;
+                col.clear();
+                for (u64 e = L.off[p]; e < L.off[p + 1]; e++) {
+                    u32 en = L.ent[e];
+                    u32 q = locLo[en >> 3]; if (q == ~0u) continue;
+                    col.push_back({q, (en & 2) ? -1 : 1});      // coefficient +-2 divided by 2 (a unit)
+                }
+                nnzIn += col.size();
+                sort(col.begin(), col.end());
+                while (!col.empty()) {
+                    i64 pv = pivotOf[col.back().first];
+                    if (pv < 0) break;
+                    adds++;
+                    const pair<u32, int32_t> *pc = zEnt.data() + zOff[pv]; size_t pl = zOff[pv + 1] - zOff[pv];
+                    i64 u = pc[pl - 1].second, c = col.back().second;
+                    // make the pivot +-1 when possible: u = +-2^a, c = 2^b * c'; scale to cancel
+                    __int128 mu = u, mc = c;
+                    if (u != 1 && u != -1) scaled++;   // not a unimodular step over Z
+                    { // remove common power of 2 from (u, c)
+                        while (!(mu & 1) && !(mc & 1)) { mu >>= 1; mc >>= 1; }
+                    }
+                    tmp.clear(); size_t a = 0, b = 0;
+                    while (a < col.size() || b < pl) {
+                        __int128 v; u32 row;
+                        if (b == pl || (a < col.size() && col[a].first < pc[b].first)) { row = col[a].first; v = mu * col[a].second; a++; }
+                        else if (a == col.size() || pc[b].first < col[a].first) { row = pc[b].first; v = -mc * pc[b].second; b++; }
+                        else { row = col[a].first; v = mu * col[a].second - mc * pc[b].second; a++; b++; }
+                        if (v) {
+                            if (v > (__int128)INT64_MAX / 4 || v < -(__int128)INT64_MAX / 4) overflow = true;
+                            tmp.push_back({row, (i64)v});
+                        }
+                    }
+                    swap(col, tmp);
+                    // divide out the 2-content (a unit in Z[1/2])
+                    if (!col.empty()) {
+                        int t = 63; for (auto &x : col) { int z = __builtin_ctzll((u64)(x.second < 0 ? -x.second : x.second)); t = min(t, z); }
+                        if (t > 0) { scaled++; for (auto &x : col) x.second >>= t; }
+                    }
+                }
+                if (!col.empty()) {
+                    i64 o = odd(col.back().second);
+                    if (o != 1) { oddPiv++; maxOdd = max(maxOdd, o); }
+                    if (col.back().second != 1 && col.back().second != -1) notOne++;
+                    for (auto &x : col) maxAbs = max(maxAbs, x.second < 0 ? -x.second : x.second);
+                    pivotOf[col.back().first] = zOff.size() - 1;
+                    nextCleared[col.back().first] = 1;
+                    for (auto &x : col) { if (x.second > INT32_MAX || x.second < -INT32_MAX) overflow = true; zEnt.push_back({x.first, (int32_t)x.second}); }
+                    zOff.push_back(zEnt.size());
+                    nnzStore += col.size(); maxCol = max(maxCol, (long)col.size());
+                    R[k]++;
+                }
+            }
+            } else {
             vector<pair<u32, u32>> col, tmp;
             for (size_t p = 0; p < L.desc.size(); p++) {
                 u32 lp = locHi[p];
@@ -417,7 +496,7 @@ int main(int argc, char **argv) {
                 for (u64 e = L.off[p]; e < L.off[p + 1]; e++) {
                     u32 en = L.ent[e];
                     u32 q = locLo[en >> 3]; if (q == ~0u) continue;
-                    col.push_back({q, (en & 2) ? (u32)(P - 1) : 1u});
+                    col.push_back({q, (en & 2) ? (u32)(Pm - 1) : 1u});
                 }
                 nnzIn += col.size();
                 sort(col.begin(), col.end());
@@ -430,28 +509,36 @@ int main(int argc, char **argv) {
                     tmp.clear(); size_t a = 0, b = 0;
                     while (a < col.size() || b < pl) {
                         if (b == pl || (a < col.size() && col[a].first < pc[b].first)) tmp.push_back(col[a++]);
-                        else if (a == col.size() || pc[b].first < col[a].first) { u64 v = (P - (f * pc[b].second) % P) % P; if (v) tmp.push_back({pc[b].first, (u32)v}); b++; }
-                        else { u64 v = (col[a].second + P - (f * pc[b].second) % P) % P; if (v) tmp.push_back({col[a].first, (u32)v}); a++; b++; }
+                        else if (a == col.size() || pc[b].first < col[a].first) { u64 v = (Pm - (f * pc[b].second) % Pm) % Pm; if (v) tmp.push_back({pc[b].first, (u32)v}); b++; }
+                        else { u64 v = (col[a].second + Pm - (f * pc[b].second) % Pm) % Pm; if (v) tmp.push_back({col[a].first, (u32)v}); a++; b++; }
                     }
                     swap(col, tmp);
                 }
                 if (!col.empty()) {
-                    u64 inv = 1, base = col.back().second, e = P - 2;
-                    while (e) { if (e & 1) inv = inv * base % P; base = base * base % P; e >>= 1; }
-                    for (auto &x : col) x.second = (u32)((u64)x.second * inv % P);
+                    u64 inv = 1, base = col.back().second, e = Pm - 2;
+                    while (e) { if (e & 1) inv = inv * base % Pm; base = base * base % Pm; e >>= 1; }
+                    for (auto &x : col) x.second = (u32)((u64)x.second * inv % Pm);
                     pivotOf[col.back().first] = sOff.size() - 1;
                     nextCleared[col.back().first] = 1;
                     sEnt.insert(sEnt.end(), col.begin(), col.end()); sOff.push_back(sEnt.size());
                     nnzStore += col.size(); maxCol = max(maxCol, (long)col.size());
-                    rk[k]++;
+                    R[k]++;
                 }
+            }
             }
             swap(cleared, nextCleared);
             swap(locHi, locLo);
         }
+        }   // passes
+        long mod2bad = 0; if (z12) for (int k = 1; k <= N; k++) if (rk[k] != rk2[k]) mod2bad++;
         vector<long> b(N + 1, 0);
         for (int k = 0; k <= N; k++) b[k] = cnt[k] - rk[k] - rk[k + 1];
         betti[ti] = b;
+        if (z12) {
+            #pragma omp critical(z12sum)
+            { gOdd += oddPiv; gOverflow += overflow; gMaxAbs = max(gMaxAbs, maxAbs); gNotZ += notOne + scaled; gMod2Bad += mod2bad; gThetaBad += (oddPiv || overflow || mod2bad) ? 1 : 0;
+              if (oddPiv || overflow || mod2bad) fprintf(stderr, "theta %u NOT certified: odd pivots %ld, overflow %d, levels where rank mod 2 < rank over Q: %ld\n", th, oddPiv, (int)overflow, mod2bad); }
+        }
         {   // print as soon as this theta is done (partial results survive if a job is killed)
             string line = "[";
             bool first = true;
@@ -464,9 +551,13 @@ int main(int argc, char **argv) {
         if (getenv("STATS")) {
             #pragma omp critical
             fprintf(stderr, "theta %u: %.2fs, nnz in %ld, stored %ld (ratio %.2f), max col %ld, column additions %ld\n", th, now() - ts, nnzIn, nnzStore, (double)nnzStore / max(1L, nnzIn), maxCol, adds);
+            if (z12) fprintf(stderr, "theta %u Z[1/2]: non-unit pivots %ld (largest odd part %lld), largest entry %lld%s\n", th, oddPiv, (long long)maxOdd, (long long)maxAbs, overflow ? "  OVERFLOW RISK" : "");
         }
     }
     double t2 = now();
+    if (z12) fprintf(stderr, "Z[1/2] CERTIFICATE: non-unit pivots %ld, overflow risks %ld, largest entry %lld  -> %s\n", gOdd, gOverflow, (long long)gMaxAbs, (gOdd == 0 && gOverflow == 0) ? "no odd torsion in any computed theta" : "NOT certified (inspect)");
+    if (z12) fprintf(stderr, "Z CERTIFICATE (2-local): levels with rank_F2(d/2) < rank_Q(d) %ld  -> %s\n", gMod2Bad, gMod2Bad == 0 ? "no Z/4, Z/8, ...: the 2-torsion has order exactly 2" : "NOT certified");
+    if (z12) fprintf(stderr, "RESULT: %s  (%ld of %zu thetas not certified; greedy steps with pivot 2^k: %ld, harmless)\n", (gOdd == 0 && gOverflow == 0 && gMod2Bad == 0) ? "H_i(F_Theta; Z) = Z^b_i + (Z/2)^T_i for every computed theta" : "see the lines above", gThetaBad, thetas.size(), gNotZ);
     fprintf(stderr, "ranks for %zu thetas: %.2fs   total %.2fs   peak memory %ld MB\n", thetas.size(), t2 - t1, t2 - t0, peakMB());
     return 0;
 }

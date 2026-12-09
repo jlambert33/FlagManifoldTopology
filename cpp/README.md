@@ -19,6 +19,7 @@ decomposition as in
     ./flag_poincare E 7 2147483629         # a second prime, as a cross-check
     ./flag_poincare E 8 2147483647 1,2,64  # selected Θ (bit i-1 <-> node i)
     ./flag_poincare E 6 2147483647 all --both   # also check the signs (see below)
+    ./flag_poincare E 7 0 all --z12             # exact ranks over Z[1/2] + certificate of the torsion (see below)
     make check                             # compare with ../results/*.txt (needs sympy)
 
 Output: one line per Θ; `[1, 3]  0:1 4:1` means P(t) = 1 + t^4.
@@ -37,6 +38,16 @@ in memory at each run, so the `data/` folder is not used.
 - **Betti numbers**: rank of each boundary matrix over F_p, by sparse column reduction with
   "clearing". Since rank over F_p ≤ rank over Q, each b_k computed mod p is ≥ the rational b_k;
   agreement for two primes is strong evidence, not a proof.
+- **`--z12` (exact, no prime)**: two passes per Θ.
+  1. Exact column reduction over ℤ[1/2] of A = ∂/2 (integer entries; a pivot must be a unit ±2^k).
+     It gives the ranks over ℚ exactly. If every pivot is a unit, each image has a maximal minor that
+     is a unit in ℤ[1/2], so the invariant factors of A are powers of 2: **no odd torsion**.
+  2. Ranks of A over F₂. If rank_F₂(A) = rank_ℚ(A) in every degree, the invariant factors of A are
+     odd. Together with 1 they are all 1, so those of ∂ = 2A are all 2 and
+     **H_i(F_Θ; ℤ) = ℤ^{β_i} ⊕ (ℤ/2)^{T_i}**, with T_i = c_i − β_i − T_{i−1}.
+  The log ends with a `RESULT:` line. All Θ of all types up to E7 are certified; for small types the
+  invariant factors were also checked against an independent integer Smith normal form (sympy).
+  `FP_DUMP=file` writes the boundary of the full flag to a file, for such checks.
 - **Torsion**: all coefficients are even, so dim H_k(F; F₂) is the number c_k of k-cells; with the
   2-torsion theorem of the paper, c_k = β_k + T_k + T_{k−1} gives the integral homology from the β_k.
 
