@@ -42,6 +42,7 @@
 // Build:  make            (or: g++ -std=c++17 -O3 -fopenmp -o flag_poincare flag_poincare.cpp)
 // Usage:  ./flag_poincare TYPE RANK [prime] [theta-masks|all] [--bfs|--both]
 //         theta mask: bit i-1 <-> node i (Bourbaki/Sage labelling); "all" = every proper theta.
+//         ONLY_THETA=mask (env): build only W^Theta for that single theta (cheap for large theta, e.g. E8).
 
 #include <bits/stdc++.h>
 #ifdef _OPENMP
@@ -174,8 +175,10 @@ static double now() { return chrono::duration<double>(chrono::steady_clock::now(
 static unordered_map<u64, int> rootIndex;   // simple-root coords -> index
 static inline u64 packRoot(const int *c) { u64 k = 0; for (int i = 0; i < n; i++) k |= (u64)(c[i] + 32) << (6 * i); return k; }   // root coefficients are in [-6, 6]
 static vector<Level> *gLv;
+static vector<vector<uint8_t>> *gThNF = nullptr;   // ONLY_THETA mode: stored normal forms per level
 // NF of element (level k, index p) as 0-based letters
 static void getNF(int k, u32 p, uint8_t *w) {
+    if (gThNF) { memcpy(w, (*gThNF)[k].data() + (size_t)p * k, k); return; }
     for (int t = k; t >= 1; t--) { w[t - 1] = (*gLv)[t].last[p]; p = (*gLv)[t].parent[p]; }
 }
 // NF (InverseShortLex) of the element given by word s.u  (s a letter, u a word of length m); result length m+1
@@ -243,6 +246,58 @@ int main(int argc, char **argv) {
         if (KB * n > 64 || 6 * n > 64) { fprintf(stderr, "rank %d too large for 64-bit keys (%d bits per coordinate)\n", n, KB); return 1; }
     }
     if (maxlevel < 0) maxlevel = N;
+    // ONLY_THETA=mask: build only W^Theta (no right descent in Theta) for this single Theta.
+    // W^Theta is not closed under right prefixes, but it is closed under left ones (s_i w < w, w in W^Theta
+    // => s_i w in W^Theta), so it is generated level by level by left multiplication; normal forms are
+    // computed directly. Covers and Algorithm 1 signs are those of the full flag restricted to W^Theta
+    // (Theorem 6.2). This makes Theta with small W^Theta (e.g. large Theta in E8) cheap.
+    u32 onlyTheta = getenv("ONLY_THETA") ? (u32)atoi(getenv("ONLY_THETA")) : 0;
+    vector<vector<u64>> thKeys; vector<vector<uint8_t>> thNF;
+    if (onlyTheta) {
+        which = to_string(onlyTheta);
+        thKeys.assign(N + 1, {}); thNF.assign(N + 1, {});
+        vector<int> rho(n, 1); thKeys[0].push_back(pack(rho.data()));
+        // Minv[c*n + r]: coordinates (simple roots) of w^{-1}(alpha_c)
+        vector<int8_t> Mcur(n * n, 0); for (int i = 0; i < n; i++) Mcur[i * n + i] = 1;
+        for (int k = 1; k <= N; k++) {
+            const vector<u64> &P = thKeys[k - 1];
+            vector<array<u64, 2>> cand;   // (key, parent*16 + letter)
+            for (size_t p = 0; p < P.size(); p++) {
+                int mu[16]; unpack(P[p], mu); const int8_t *M = &Mcur[p * n * n];
+                for (int i = 0; i < n; i++) {
+                    const int8_t *b = M + i * n; bool pos = false;      // beta = w^{-1} alpha_i
+                    for (int r = 0; r < n; r++) if (b[r]) { pos = b[r] > 0; break; }
+                    if (!pos) continue;                                  // s_i w < w
+                    int nu[16]; u32 d = 0;
+                    for (int j = 0; j < n; j++) { int x = 0; for (int r = 0; r < n; r++) x += b[r] * A[j][r]; nu[j] = mu[j] - x; if (nu[j] < 0) d |= 1u << j; }
+                    if (d & onlyTheta) continue;
+                    cand.push_back({pack(nu), (u64)p * 16 + i});
+                }
+            }
+            sort(cand.begin(), cand.end(), [](const array<u64,2> &a, const array<u64,2> &b) { return a[0] < b[0]; });
+            vector<int8_t> Mnext; vector<u64> &K = thKeys[k]; vector<uint8_t> &W = thNF[k];
+            for (size_t c = 0; c < cand.size(); c++) {
+                if (c && cand[c][0] == cand[c - 1][0]) continue;
+                K.push_back(cand[c][0]);
+                u64 p = cand[c][1] / 16; int i = cand[c][1] % 16; const int8_t *M = &Mcur[p * n * n];
+                size_t o = Mnext.size(); Mnext.resize(o + n * n);
+                for (int j = 0; j < n; j++) {   // (s_i w)^{-1} alpha_j = w^{-1}(alpha_j - <alpha_j, alpha_i^vee> alpha_i)
+                    int a = A[i][j];
+                    for (int r = 0; r < n; r++) Mnext[o + j * n + r] = M[j * n + r] - a * M[i * n + r];
+                }
+                int mu[16]; unpack(cand[c][0], mu); size_t wo = W.size(); W.resize(wo + k);
+                for (int pos = k - 1; pos >= 0; pos--) {   // InverseShortLex: peel the smallest right descent
+                    int d = -1; for (int t = 0; t < n; t++) if (mu[t] < 0) { d = t; break; }
+                    W[wo + pos] = d; int cc = mu[d]; for (int t = 0; t < n; t++) mu[t] -= cc * A[t][d];
+                }
+            }
+            Mcur.swap(Mnext);
+            if (K.empty()) break;
+        }
+        gThNF = &thNF;
+        u64 tot = 0; for (auto &K : thKeys) tot += K.size();
+        fprintf(stderr, "ONLY_THETA=%u: |W^Theta| = %llu\n", onlyTheta, (unsigned long long)tot);
+    }
     fprintf(stderr, "Type %c%d: %d positive roots\n", T, r, N);
     double t0 = now();
 
@@ -253,7 +308,8 @@ int main(int argc, char **argv) {
     for (int k = 0; k <= maxlevel; k++) {
         double tl = now();
         Level &L = Lv[k];
-        if (k > 0) {
+        if (k > 0 && onlyTheta) { L.key = thKeys[k]; vector<u64>().swap(thKeys[k]); }
+        else if (k > 0) {
             int mu[16], nu[16]; u32 pidx = 0;
             for (u64 key : Lv[k - 1].key) {
                 unpack(key, mu);

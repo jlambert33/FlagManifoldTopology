@@ -20,6 +20,7 @@ decomposition as in
     ./flag_poincare E 8 2147483647 1,2,64  # selected Θ (bit i-1 <-> node i)
     ./flag_poincare E 6 2147483647 all --both   # also check the signs (see below)
     ./flag_poincare E 7 0 all --z12             # exact ranks over Z[1/2] + certificate of the torsion (see below)
+    ONLY_THETA=15 ./flag_poincare E 8 0 15 --z12   # one Θ, building only W^Θ (see below)
     make check                             # compare with ../results/*.txt (needs sympy)
 
 Output: one line per Θ; `[1, 3]  0:1 4:1` means P(t) = 1 + t^4.
@@ -62,6 +63,12 @@ in memory at each run, so the `data/` folder is not used.
   smallest right descent of w s_i). Keeping the parent and the last letter gives the
   InverseShortLex normal form.
 - Lower covers are found by a hash lookup in the previous level.
+- `ONLY_THETA=mask` (one Θ ≠ ∅): builds only W^Θ instead of W. W^Θ is not closed under deleting a
+  *right* letter, but it is closed under deleting a *left* one (w ∈ W^Θ, s_i w < w ⇒ s_i w ∈ W^Θ), so it
+  is generated level by level by left multiplication (μ(s_i w) = μ − w⁻¹α_i, with w⁻¹ kept as a small
+  matrix for the current level only). Normal forms are then computed directly from μ. Covers and
+  Algorithm 1 signs are exactly those of the full flag restricted to W^Θ (Theorem 6.2). Checked against
+  the full computation for all 356 Θ of E6, E7, F4, C5, D6 and A6.
 - The elimination produces almost no fill-in (reduced columns ≈ 1.03× the original ones up to E7).
 
 ## Sign modes
@@ -86,9 +93,14 @@ reproduced exactly. Times for all Θ of a type, on a 2-core machine with 7 GB of
 | B7, C7 | 645 120 | 2.3 s | 2.4 s | |
 | E7 | 2 903 040 | 19.9 s | 14.5 s | ≈ 260 MB |
 
-## E8 (not computed yet)
+## E8
 
-E8 has 696 729 600 cells, about 1.4·10¹⁰ covers and 6·10⁹ nonzero coefficients. Measured on levels
+With `ONLY_THETA`, a Θ ≠ ∅ costs |W^Θ| cells: about 7 µs per cell on 2 cores and ≈ 90 bytes per cell.
+All 91 Θ with |W^Θ| ≤ 10⁷ were computed in about 40 minutes on a 2-core machine (≤ 1 GB of RAM), all
+with the `--z12` certificate. The largest partial flags (one node in Θ) have ≈ 3.5·10⁸ cells: hours
+and ≈ 30–40 GB on one cluster node.
+
+The full flag (Θ = ∅) has 696 729 600 cells, about 1.4·10¹⁰ covers and 6·10⁹ nonzero coefficients. Measured on levels
 30–32: 14–16 µs per cell per thread with Algorithm 1 (11 µs with `--bfs`). Expected: roughly 10–20
 core-hours and ≈ 30 GB of RAM plus ≈ 1 GB per thread in the rank phase (≈ 41 GB with 16 threads).
 For Θ = ∅ the answer is known (rational cohomology of SO(16)):
