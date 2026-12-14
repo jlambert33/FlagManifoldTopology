@@ -99,7 +99,10 @@ reproduced exactly. Times for all Θ of a type, on a 2-core machine with 7 GB of
 node of the CENAPAD-SP cluster (16 cores): 41 minutes, 28.7 GB of peak memory. Every Θ is certified:
 H_i(F_Θ; ℤ) = ℤ^{β_i} ⊕ (ℤ/2)^{T_i}. The full flag gives the rational cohomology of SO(16),
 (1+t³)(1+t⁷)(1+t¹¹)(1+t¹⁵)²(1+t¹⁹)(1+t²³)(1+t²⁷), as it should. Results: [`results/E_8.txt`](results/E_8.txt)
-and [`results/E_8.csv`](results/E_8.csv); see [`results/README.md`](results/README.md).
+and [`results/E_8.csv`](results/E_8.csv).
+
+[`results/`](results/README.md) has the tables for every type computed with this program (3473 Θ, all
+certified), with the integer homology of each Θ in the CSV files.
 
 With `ONLY_THETA`, a Θ ≠ ∅ costs |W^Θ| cells: about 7 µs per cell on 2 cores and ≈ 90 bytes per cell.
 The 91 Θ with |W^Θ| ≤ 10⁷ took 34 minutes on a 2-core machine (< 1 GB of RAM) and agree with the

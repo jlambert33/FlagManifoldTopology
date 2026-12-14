@@ -1,0 +1,7 @@
+Flag manifold of B2.
+(computed with cpp/flag_poincare --z12; see cpp/results/README.md)
+Theta                 Poincaré                                                                                          Check formula
+------------------    ----------------------------------------------------------------------------------------------    -------------
+[]                    (t^3 + 1)*(t + 1)                                                                                 n/a
+[1]                   t^3 + 1                                                                                           n/a
+[2]                   t + 1                                                                                             n/a
