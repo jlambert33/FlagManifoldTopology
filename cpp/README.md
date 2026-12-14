@@ -95,16 +95,15 @@ reproduced exactly. Times for all Θ of a type, on a 2-core machine with 7 GB of
 
 ## E8
 
-With `ONLY_THETA`, a Θ ≠ ∅ costs |W^Θ| cells: about 7 µs per cell on 2 cores and ≈ 90 bytes per cell.
-All 91 Θ with |W^Θ| ≤ 10⁷ were computed in about 40 minutes on a 2-core machine (≤ 1 GB of RAM), all
-with the `--z12` certificate. The largest partial flags (one node in Θ) have ≈ 3.5·10⁸ cells: hours
-and ≈ 30–40 GB on one cluster node.
+**Done.** All 255 Θ of E8 (the full flag included) were computed in a single run with `--z12` on one
+node of the CENAPAD-SP cluster (16 cores): 41 minutes, 28.7 GB of peak memory. Every Θ is certified:
+H_i(F_Θ; ℤ) = ℤ^{β_i} ⊕ (ℤ/2)^{T_i}. The full flag gives the rational cohomology of SO(16),
+(1+t³)(1+t⁷)(1+t¹¹)(1+t¹⁵)²(1+t¹⁹)(1+t²³)(1+t²⁷), as it should. Results: [`results/E_8.txt`](results/E_8.txt)
+and [`results/E_8.csv`](results/E_8.csv); see [`results/README.md`](results/README.md).
 
-The full flag (Θ = ∅) has 696 729 600 cells, about 1.4·10¹⁰ covers and 6·10⁹ nonzero coefficients. Measured on levels
-30–32: 14–16 µs per cell per thread with Algorithm 1 (11 µs with `--bfs`). Expected: roughly 10–20
-core-hours and ≈ 30 GB of RAM plus ≈ 1 GB per thread in the rank phase (≈ 41 GB with 16 threads).
-For Θ = ∅ the answer is known (rational cohomology of SO(16)):
-(1+t³)(1+t⁷)(1+t¹¹)(1+t¹⁵)²(1+t¹⁹)(1+t²³)(1+t²⁷), which is a good first test.
+With `ONLY_THETA`, a Θ ≠ ∅ costs |W^Θ| cells: about 7 µs per cell on 2 cores and ≈ 90 bytes per cell.
+The 91 Θ with |W^Θ| ≤ 10⁷ took 34 minutes on a 2-core machine (< 1 GB of RAM) and agree with the
+full run.
 
 ## Not tested
 
