@@ -1,0 +1,13 @@
+# private cluster material (kept out of this public repository)
+cenapad/
+*.log
+*.out
+slurm-*
+
+# build products
+cpp/flag_poincare
+*.o
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
